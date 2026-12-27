@@ -8,24 +8,18 @@ Nimbus index and its agents to any MCP client. It does no work itself: it locate
 then passes stdio straight through.
 
 **The MCP server is not in this repo.** It lives in the AGPL monorepo at
-`packages/cli/src/commands/mcp-server.ts` + `packages/cli/src/mcp/`, and serves **21**
-tools: nine read-only index tools (`INDEX_TOOL_SPECS`) plus twelve agent-classified ones
-(`AGENT_CLASSIFIED_TOOL_SPECS` — the eleven `AGENT_TOOL_SPECS` entries plus `peekWhy`).
-This package only knows how to *find* the binary — never how to run the gateway.
-The server also registers seven opt-in capture and proposal tools (`CAPTURE_TOOL_SPECS`,
-`packages/cli/src/mcp/capture-tools.ts`), but only when the gateway's `[mcp_sink]` is enabled; they are
-not part of the 21.
-Re-derive those numbers from `packages/cli/src/mcp/adapter.ts` before restating them.
-`adapter.test.ts` pins the total (21), the nine index-tool names and the agent-classified
-count (12), but nothing pins prose: this file said "six index tools" long after the list
-grew to nine.
+`packages/cli/src/commands/mcp-server.ts` + `packages/cli/src/mcp/`, and serves read-only index
+tools and agent tools, plus opt-in capture and proposal tools when the gateway's `[mcp_sink]` is
+enabled. This package only knows how to *find* the binary — never how to run the gateway.
+Do not write a tool count here: it goes stale, and nothing in this repo checks it.
 
 ## Stack
 
 - **Runtime:** Bun, at the release pinned in `.bun-version` (CI installs the same one) ·
   **Language:** TypeScript 7.x strict · **Linter:** Biome
 - **The published bin runs under Node, not Bun.** It is built with `--target node` behind a
-  `#!/usr/bin/env node` shebang, and CI smoke-tests the built `dist/index.js` under Node.
+  `#!/usr/bin/env node` shebang, and CI and the release check the built
+  `dist/index.js` under Node (`scripts/check-bundle.mjs`).
   Bun is only the dev and test toolchain.
 - **Zero runtime dependencies.** Not "few" — zero. `package.json` has `devDependencies`
   only. Adding a runtime dep is a licence and supply-chain decision, not a convenience call.

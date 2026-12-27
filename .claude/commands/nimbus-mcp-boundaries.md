@@ -62,48 +62,33 @@ coverage figure is not evidence that `index.ts` is untested:
   this bin under — refuses to spawn a `.cmd`/`.bat` without a shell (`spawn EINVAL`), and
   so does Bun from 1.4. The `.cmd` double the test used until October 2026 passed only on
   Bun 1.3's leniency; keep it compiled.
-- The CI bin smoke in `ci.yml` runs the **built** `dist/index.js` under **Node**, with
-  `NIMBUS_BIN` unset and `PATH`, `HOME`/`USERPROFILE`, `LOCALAPPDATA` and
-  `SCOOP`/`SCOOP_GLOBAL` all pointed at empty temp dirs, asserting exit 1 plus the
-  not-found message. It greps for the literal `Could not find the Nimbus CLI`, so
-  rewording that sentence in `explain()` reds CI in a workflow file, not in a test — by
-  design, but only obvious once you know.
+- `scripts/check-bundle.mjs`, run by `ci.yml` and `release.yml`, runs the **built**
+  `dist/index.js` under **Node**, with `NIMBUS_BIN` unset and `PATH`, `HOME`/`USERPROFILE`,
+  `LOCALAPPDATA` and `SCOOP`/`SCOOP_GLOBAL` all pointed at empty temp dirs, asserting exit 1
+  plus the not-found message. It looks for the literal `Could not find the Nimbus CLI`, so
+  rewording that sentence in `explain()` reds CI in a script under `scripts/`, not in a
+  `src/` test.
 
-They look redundant and are not: different artifact, different runtime, and only the smoke
+They look redundant and are not: different artifact, different runtime, and only the script
 covers the not-found branch. Deleting either loses real coverage. The not-found branch is
 deliberately absent from the e2e file — making it hermetic means neutralising every
 candidate directory, and the hard-coded POSIX ones cannot be redirected by env at all:
 `/opt/homebrew/bin` and `/usr/local/bin` on darwin, `/usr/local/bin`, `/usr/bin` and
 `/home/linuxbrew/.linuxbrew/bin` on linux. (The remaining POSIX entries — `~/.local/bin`
 on both, and `~/.linuxbrew/bin` on linux — *are* `HOME`-relative and so redirectable;
-it is the absolute ones that make hermeticity impossible.) The CI smoke does not escape
-that either — it neutralises `NIMBUS_BIN`, `PATH` and the roots under
-`HOME`/`USERPROFILE`/`LOCALAPPDATA`/`SCOOP`/`SCOOP_GLOBAL`, and still rests on the runner
-image not shipping a `nimbus` in the four absolute Linux/darwin directories above. That
-residual assumption is acceptable on a hosted runner and is *not* acceptable on a
-developer machine, which is why reproducing the step locally on Linux or macOS needs a
-container, not just an empty `PATH`. On Windows every candidate root is an env var the
-step redirects, so there it is fully hermetic and runs as-is in Git Bash — but only since
-October 2026: Scoop resolution (#7) added `SCOOP` and `SCOOP_GLOBAL` as inputs without
-adding them to the step. `SCOOP_GLOBAL` has to be *set*, not left unset, because unset it
-falls back to `%ProgramData%\scoop`, which is machine-wide.
+it is the absolute ones that make hermeticity impossible.) The script does not escape that
+either: it still rests on the machine not having a `nimbus` in those four absolute
+directories. That is acceptable on a hosted runner. On a Linux or macOS developer machine
+with such an install it fails with "expected exit 1", so reproduce the check in a container
+there. On Windows every candidate root is an env var the script redirects, so it is fully
+hermetic. `SCOOP_GLOBAL` has to be *set*, not left unset, because unset it falls back to
+`%ProgramData%\scoop`, which is machine-wide.
 
-**Why the smoke's isolation matters:** without it the smoke silently depends on the runner
-having no Nimbus installed. The day anything installs the CLI, resolution succeeds, the
-launcher spawns an MCP server that waits on stdio, and the step fails as a *timeout*
-rather than a message mismatch. The empty-dir setup is what keeps that from being a
-latent trap.
-
-**All three inputs have to be neutralised, and `PATH` was the one that was missed.**
-Until #9 (merged 2026-08-25) the step scrubbed only `NIMBUS_BIN` and the directory
-roots — but `PATH` is searched *before* `CANDIDATE_DIRS`, so the "clean runner"
-assumption survived in the branch that runs first. Reproduce it on any machine that has
-`nimbus` on its `PATH` and not in one of the absolute directories above: extract that
-step's `run:` block and execute it. The pre-fix version prints `exit=0` and an empty
-message and stops exercising the not-found branch entirely; the current one prints
-`exit=1` and the explanation. Because `PATH` is now empty for the child, `node` is
-invoked by absolute path (`command -v node`) — do not "simplify" that back to a bare
-`node`.
+**Why the isolation matters:** without it the check silently depends on the machine having no
+Nimbus installed. The day anything installs the CLI, resolution succeeds and the launcher
+starts a real MCP server that waits on stdio. `PATH` is searched *before* `CANDIDATE_DIRS`,
+so scrubbing only the directory roots is not enough. Because `PATH` is empty for the child,
+the script starts Node by absolute path (`process.execPath`).
 
 ## 3. Zero dependencies is a licence boundary, not a style rule
 

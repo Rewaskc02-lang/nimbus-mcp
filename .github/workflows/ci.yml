@@ -49,7 +49,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.2
+          bun-version-file: .bun-version
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -70,88 +70,11 @@ jobs:
         env:
           CI: "true"
 
-      # The launcher is a BIN, not a library — there are no named exports to
-      # require-smoke the way the sibling client package does. The equivalent
-      # end-to-end check is that the built entry actually runs and takes the
-      # not-found branch: resolution must fail cleanly with the explain() message
-      # and exit 1, rather than throwing an unhandled error or hanging on a spawn
-      # that never happens. That branch is FORCED by the step below, which
-      # neutralises every input resolution reads; do not weaken it back into an
-      # assumption that the runner has no `nimbus` on PATH.
+      # What the two checks are and why is in scripts/bundle-checks.mjs.
       - name: Setup Node (bin smoke)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
 
-      - name: Smoke-test the built bin under Node
-        shell: bash
-        run: |
-          set -uo pipefail
-          # Neutralise ALL THREE inputs resolution reads, rather than relying on the
-          # runner simply not having Nimbus installed: an implicit "clean runner"
-          # assumption would silently flip this to the FOUND branch the day any other
-          # step installs the CLI — and the found branch spawns an MCP server that
-          # waits on stdio, so the failure would be a 15-minute timeout, not a message.
-          #
-          #   * NIMBUS_BIN — unset.
-          #   * HOME / USERPROFILE / LOCALAPPDATA / SCOOP / SCOOP_GLOBAL — empty dirs,
-          #     because CANDIDATE_DIRS searches those roots independently of PATH. The
-          #     Scoop pair is read on Windows only, and SCOOP_GLOBAL must be SET, not
-          #     merely left unset: unset, the global root falls back to
-          #     %ProgramData%\scoop, a machine-wide directory nothing else here moves.
-          #     Scoop resolution arrived in #7 without reaching this step, so until
-          #     2026-10 a Scoop-installed `nimbus` would have flipped it to the found
-          #     branch.
-          #   * PATH — an empty dir too. This was the half left open: PATH is searched
-          #     BEFORE the candidate directories, so scrubbing only the roots still
-          #     depended on the runner having no `nimbus` on PATH. Verified by running
-          #     this exact command on a developer machine that does: with PATH intact
-          #     it exits 0 with no output (the spawned server read EOF on stdin), i.e.
-          #     it silently stops testing the not-found branch at all.
-          #
-          # `node` is therefore invoked by ABSOLUTE path — with PATH emptied it can no
-          # longer be found by name. Only the `env` child is affected; the rest of this
-          # step keeps the normal PATH.
-          #
-          # The absolute POSIX entries in CANDIDATE_DIRS (`/usr/local/bin` and the like)
-          # are constants, not inputs, so nothing can redirect them: on Linux and macOS
-          # this step still assumes the runner image ships no `nimbus` there.
-          iso="$(mktemp -d)"
-          mkdir -p "${iso}/home" "${iso}/lad" "${iso}/bin" "${iso}/scoop" "${iso}/scoop-global"
-          node_bin="$(command -v node)"
-          if [ -z "${node_bin}" ]; then
-            echo "::error::could not resolve an absolute path to node"
-            exit 1
-          fi
-          out="$(env -u NIMBUS_BIN PATH="${iso}/bin" HOME="${iso}/home" \
-                 USERPROFILE="${iso}/home" LOCALAPPDATA="${iso}/lad" \
-                 SCOOP="${iso}/scoop" SCOOP_GLOBAL="${iso}/scoop-global" \
-                 "${node_bin}" dist/index.js 2>&1)" && code=0 || code=$?
-          echo "exit=${code}"
-          echo "${out}"
-          if [ "${code}" != "1" ]; then
-            echo "::error::expected exit 1 when no nimbus binary is resolvable, got ${code}"
-            exit 1
-          fi
-          case "${out}" in
-            *"Could not find the Nimbus CLI"*) echo "bin smoke OK" ;;
-            *) echo "::error::expected the not-found explanation, got: ${out}"; exit 1 ;;
-          esac
-
-      # This CANNOT be caught by the smoke above, which runs on the machine that
-      # built the bundle — where a baked-in absolute path still resolves. The
-      # sibling client package shipped exactly that bug in 0.7.0: a module-scope
-      # `fileURLToPath(import.meta.url)` got frozen to `/home/runner/work/...`, so
-      # every consumer threw ERR_INVALID_FILE_URL_PATH while CI stayed green.
-      # An absolute path in a published bundle is never correct; asserting there is
-      # none is machine-independent, and so actually catches it.
-      # Node, not a shell one-liner: this matrix includes windows-latest, where the
-      # default shell is PowerShell and `if grep ...; then` is a parse error.
-      - name: The bundle must not embed a build-machine path
-        run: >
-          node -e "const s = require('fs').readFileSync('dist/index.js', 'utf8');
-          const hits = s.match(/file:\/\/\/[\w\-./:@%+]*/g);
-          if (hits) { console.error('::error::dist/index.js embeds an absolute build-machine file:// URL: '
-          + hits[0] + ' -- something reached import.meta.url at module scope and the bundler froze this
-          machine path into the artifact.'); process.exit(1); }
-          console.log('no embedded build-machine paths');"
+      - name: Check the built bundle under Node
+        run: node scripts/check-bundle.mjs

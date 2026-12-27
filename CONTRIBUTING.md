@@ -16,11 +16,12 @@ bun install
 ## Develop
 
 ```bash
-bun run typecheck      # tsc --noEmit over tsconfig.json (src, tests included)
+bun run typecheck      # tsc --noEmit over tsconfig.json (src and scripts, tests included)
 bun run lint           # biome check .  (whole tree)
 bun run test           # bun test
 bun run test:coverage  # lcov → coverage/lcov.info; what the SonarCloud gate consumes
 bun run build          # bun build → dist/index.js (ESM, node target)
+node scripts/check-bundle.mjs   # checks the built bundle, as CI and the release do
 ```
 
 ## Architecture notes
@@ -83,12 +84,12 @@ distribution channel — open an issue in this repo instead. Vulnerabilities go 
 - Use [Conventional Commits](https://www.conventionalcommits.org/) — release-please
   derives the version bump and changelog from them.
 - `bun run build && bun run typecheck && bun run lint && bun test` must pass. **Build
-  first**, matching the order CI uses (`ci.yml`): the CI smoke steps run the built
-  `dist/index.js`, and `dist/` is gitignored, so on a fresh clone they have nothing to
+  first**, matching the order CI uses (`ci.yml`): `scripts/check-bundle.mjs` runs the
+  built `dist/index.js`, and `dist/` is gitignored, so on a fresh clone it has nothing to
   run until a build has happened.
-- CI additionally smoke-tests the built bin under Node — asserting it exits 1 with the
-  "Could not find the Nimbus CLI" message when no binary is resolvable — and asserts no
-  build-machine path is baked into `dist/index.js`. SonarCloud runs
+- CI and the release run `node scripts/check-bundle.mjs`. It asserts that the built bin
+  exits 1 with the "Could not find the Nimbus CLI" message when no binary is resolvable,
+  and that no build-machine path is baked into `dist/index.js`. SonarCloud runs
   `bun run test:coverage` as a blocking gate.
 
 ## Updating dependencies
@@ -124,9 +125,10 @@ These have to move together:
   running version Y". Actions are pinned to full commit SHAs, most with the version in a
   trailing comment: bump the comment together with the SHA, in every workflow that uses
   the action.
-- **The Bun version.** `.bun-version` and the `bun-version:` input in `ci.yml`,
-  `release.yml` and `sonar.yml` name the same release, and nothing checks that they
-  agree; change all four together.
+- **The Bun version.** `.bun-version` is the only place that names it: `ci.yml`,
+  `release.yml` and `sonar.yml` read it.
+- **npm in `release.yml`.** The publish job installs an exact version, at or above the
+  11.5.1 that trusted publishing needs. No update command reaches it; raise it by hand.
 - **`mcp-publisher` in `release.yml`.** It is a release asset fetched by a `run:` step and
   pinned to a literal SHA-256, not a `uses:` reference, so updating the action pins never
   reaches it. Bumping `MCP_PUBLISHER_VERSION` means re-deriving `MCP_PUBLISHER_SHA256` the

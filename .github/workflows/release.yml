@@ -86,7 +86,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.2
+          bun-version-file: .bun-version
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -100,10 +100,13 @@ jobs:
       # npm trusted publishing (token-less OIDC) requires npm >= 11.5.1, newer
       # than the version bundled with Node 22.
       - name: Upgrade npm for OIDC trusted publishing
-        run: npm install -g npm@latest
+        run: npm install -g npm@11.21.3
 
       - name: Build
         run: bun run build
+
+      - name: Check the built bundle under Node
+        run: node scripts/check-bundle.mjs
 
       - name: Typecheck
         run: bun run typecheck

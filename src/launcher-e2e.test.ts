@@ -14,7 +14,7 @@ import { join } from "node:path";
  * which the MCP client talks to a server it cannot hear, and (3) which stream a diagnostic goes
  * to — stdout is the JSON-RPC channel, so one stray line on it is a protocol violation.
  *
- * CI's `bash` smoke step covers the not-found branch against the BUILT bundle; that branch is
+ * `scripts/check-bundle.mjs` covers the not-found branch against the BUILT bundle; that branch is
  * deliberately not repeated here, because making it hermetic means neutralising every candidate
  * directory, and four of them are hard-coded absolute paths that no env var can point elsewhere:
  * `/usr/local/bin` on both POSIX platforms, `/usr/bin` and `/home/linuxbrew/.linuxbrew/bin` on
